@@ -277,6 +277,30 @@ async def kiro(state: dict[str, Any], log: Path) -> dict[str, Any]:
         return {"status": "completed", "evidence": {"sessionId": session_id, "kind": kind}}
 
 
+async def vibe(state: dict[str, Any], log: Path) -> dict[str, Any]:
+    """Run Vibe's own /compact on the session over ACP; headless mode takes no commands."""
+    session_id = state["session_id"]
+    async with process(["vibe-acp"], log) as child:
+        rpc = Lines(child, jsonrpc=True)
+        init = await rpc.call("initialize", {"protocolVersion": 1, "clientCapabilities": {}})
+        if not init.get("agentCapabilities", {}).get("loadSession"):
+            return {"status": "skipped", "error": "Vibe did not advertise session loading."}
+        # Loading refuses an unknown session, and replays the conversation. Do not
+        # retain it or count old compactions.
+        params = {"sessionId": session_id, "cwd": state["cwd"], "mcpServers": []}
+        await rpc.call("session/load", params, collect_events=False)
+        rpc.events.clear()
+        prompt = [{"type": "text", "text": "/compact"}]
+        await rpc.call("session/prompt", {"sessionId": session_id, "prompt": prompt})
+        # Vibe also ends the turn normally when there is nothing to compact. A
+        # compaction is a tool call, the only one this turn makes.
+        for event in rpc.events:
+            update = event.get("params", {}).get("update", {})
+            if update.get("sessionUpdate") == "tool_call_update" and update.get("status") == "completed":
+                return {"status": "completed", "evidence": {"sessionId": session_id, "title": update.get("title")}}
+        return {"status": "skipped", "error": "Vibe did not report a new summary."}
+
+
 async def pi(state: dict[str, Any], log: Path) -> dict[str, Any]:
     argv = ["pi", "--mode", "rpc", "--session", state["session_id"]]
     if state.get("model"):
@@ -405,7 +429,15 @@ async def compact(state: dict[str, Any], log: Path, alias: str = "") -> dict[str
     if not state.get("session_id") or not state.get("cwd"):
         raise ValueError("An existing native session is required")
     agent = state["adapter"]
-    functions = {"codex": codex, "pi": pi, "opencode": opencode, "copilot-cli": copilot, "agy": agy, "kiro-cli": kiro}
+    functions = {
+        "codex": codex,
+        "pi": pi,
+        "opencode": opencode,
+        "copilot-cli": copilot,
+        "agy": agy,
+        "kiro-cli": kiro,
+        "vibe": vibe,
+    }
     if agent != "claude-code" and agent not in functions:
         raise ValueError(f"Native compaction is not available for {agent}")
     if runs_sandboxed(agent):

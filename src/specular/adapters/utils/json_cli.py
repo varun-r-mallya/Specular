@@ -14,7 +14,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import FrameType
@@ -517,6 +517,17 @@ def _cleanup_on_signal(
                 signal.signal(signum, handler)
 
 
+def _with_final_record(
+    lines: Iterable[bytes], process: subprocess.Popen[bytes], final_record: Callable[[], dict[str, object] | None]
+) -> Iterator[bytes]:
+    """The CLI's output, then the record its adapter reads once the CLI has exited."""
+    yield from lines
+    process.wait()
+    record = final_record()
+    if record is not None:
+        yield json.dumps(record, ensure_ascii=False).encode() + b"\n"
+
+
 def run_json_cli(
     adapter_name: str,
     command: list[str],
@@ -525,8 +536,13 @@ def run_json_cli(
     resumed_session_id: str | None = None,
     *,
     watchdog: WatchdogConfig | None = None,
+    final_record: Callable[[], dict[str, object] | None] | None = None,
 ) -> int:
-    """Run a JSONL CLI and persist its raw, readable, and usage sidecars."""
+    """Run a JSONL CLI and persist its raw, readable, and usage sidecars.
+
+    ``final_record`` is for a CLI whose stream does not say how the run ended: it
+    returns the terminal record from what the CLI left behind, or None.
+    """
     inherited_env = dict(child_env if child_env is not None else os.environ)
     for key in ("SPECULAR_RESUME_STATE", "SPECULAR_RESUME_MODEL", "SPECULAR_RESUME_EFFORT"):
         inherited_env.pop(key, None)
@@ -641,6 +657,8 @@ def run_json_cli(
                     monitor = _MonitoredStdout(process.stdout, process, watchdog)
                     source = monitor
                     record_observer = monitor.observe_record
+                if final_record is not None:
+                    source = _with_final_record(source, process, final_record)
                 status = stream_events(
                     adapter_name,
                     activity_path,

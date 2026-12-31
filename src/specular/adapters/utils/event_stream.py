@@ -509,7 +509,11 @@ def _structured_policy_block_error(adapter_name: str, record: object) -> str | N
         payload = _cursor_cli_result_error(record)
     elif adapter_name == "kiro-cli":
         payload = _kiro_cli_error_payload(record)
+    elif adapter_name == "vibe":
+        payload = _vibe_error_payload(record)
 
+    if adapter_name == "vibe" and record.get("outcome") == "refusal":
+        return _policy_diagnostic(payload) or "the model refused the request"
     if payload is None or not looks_policy_blocked(payload):
         return None
     return _policy_diagnostic(payload) or "provider content policy blocked the request"
@@ -586,6 +590,37 @@ def _kiro_cli_throttled(payload: object) -> bool:
     )
 
 
+def _vibe_failed(record: dict[str, object]) -> bool:
+    return record.get("type") == "run_export" and record.get("outcome") != "finished"
+
+
+def _vibe_error_payload(record: dict[str, object]) -> dict[str, object] | None:
+    """The ``message`` and ``code`` of a failed Vibe run, never the agent's response."""
+    if not _vibe_failed(record):
+        return None
+    error = record.get("error")
+    return error if isinstance(error, dict) else {}
+
+
+def _vibe_failure_text(record: dict[str, object]) -> str:
+    message = _diagnostic_message(record.get("error"))
+    return summary(message, None) if message.strip() else f"run ended with outcome {record.get('outcome')!r}"
+
+
+_VIBE_CLIENT_ERROR_RE = re.compile(r"\b(?:Client error '|Status )4\d\d\b")
+
+
+def _vibe_backend_failed(payload: object) -> bool:
+    """Whether the model API failed under Vibe, which has already retried it for minutes.
+
+    ``backend_error`` also covers a request the API rejected, which only the
+    HTTP status in the message tells apart.
+    """
+    if not isinstance(payload, dict) or payload.get("code") not in {"backend_error", "incomplete_stream"}:
+        return False
+    return not _VIBE_CLIENT_ERROR_RE.search(_diagnostic_message(payload))
+
+
 def _structured_rate_limit_error(adapter_name: str, record: object) -> str | None:
     """Return a diagnostic only for an explicit provider-error record."""
     if not isinstance(record, dict):
@@ -615,6 +650,8 @@ def _structured_rate_limit_error(adapter_name: str, record: object) -> str | Non
         payload = _cursor_cli_result_error(record)
     elif adapter_name == "kiro-cli":
         payload = _kiro_cli_error_payload(record)
+    elif adapter_name == "vibe":
+        payload = _vibe_error_payload(record)
 
     if payload is None or not (
         _looks_rate_limited(payload) or (adapter_name == "kiro-cli" and _kiro_cli_throttled(payload))
@@ -651,13 +688,16 @@ def _structured_transient_error(adapter_name: str, record: object) -> str | None
         payload = _cursor_cli_result_error(record)
     elif adapter_name == "kiro-cli":
         payload = _kiro_cli_error_payload(record)
+    elif adapter_name == "vibe":
+        payload = _vibe_error_payload(record)
 
     if payload is None:
         return None
     agy_transient = (
         adapter_name == "agy" and isinstance(payload, str) and _AGY_TRANSIENT_ERROR_RE.search(payload.strip())
     )
-    if not agy_transient and not looks_transient(payload):
+    vibe_transient = adapter_name == "vibe" and _vibe_backend_failed(payload)
+    if not agy_transient and not vibe_transient and not looks_transient(payload):
         return None
     return _policy_diagnostic(payload) or "provider reported a transient failure"
 
@@ -693,6 +733,9 @@ def _session_id(adapter_name: str, record: object) -> str | None:
         # runError that precedes the session); sub-agents share it.
         data = record.get("data")
         value = data.get("sessionId") if isinstance(data, dict) else None
+    elif adapter_name == "vibe":
+        # Every Vibe entry carries the root session's ID; a sub-agent's is its childSessionId.
+        value = record.get("sessionId")
     elif adapter_name == "agy":
         value = record.get("conversation_id")
         if not value:
@@ -749,6 +792,11 @@ def _terminal_error(
             return "stream ended without a Kiro runFinished event"
         if _kiro_cli_result_failed(record):
             return f"final Kiro record was a failure: {_kiro_cli_failure_text(record)}"
+    elif adapter_name == "vibe":
+        if not isinstance(record, dict):
+            return "Vibe left no run export"
+        if _vibe_failed(record):
+            return f"Vibe run failed: {_vibe_failure_text(record)}"
     elif adapter_name == "agy":
         if not isinstance(record, dict) or record.get("event") != "result":
             return "stream ended without an agy result event"
@@ -1078,6 +1126,74 @@ def _kiro_cli_is_noise(update: dict[str, object]) -> bool:
     return False
 
 
+_VIBE_TOOL_NAMES = {"shell": "shell", "file_read": "read", "file_write": "write", "file_edit": "edit"}
+_VIBE_TOOL_NAMES |= {"file_search": "search", "web_search": "search", "subagent": "spawn_agent"}
+
+
+def _vibe_tool_line(name: str, detail: dict[str, object]) -> str | None:
+    """One log line for a Vibe tool call, in the shared tool_summary style."""
+    if name == "search_tool_functions":
+        return None  # Vibe's own tool lookup before a deferred tool; not agent work
+    if name == "self.wait":
+        return "waiting for background work"
+    raw_input = detail.get("input")
+    arguments = dict(raw_input) if isinstance(raw_input, dict) else {}
+    kind = detail.get("kind")
+    if "filePath" in arguments:
+        arguments["path"] = arguments["filePath"]
+    if kind == "subagent":
+        arguments["description"] = arguments.get("task")
+    return tool_summary(_VIBE_TOOL_NAMES.get(str(kind), name), arguments)
+
+
+def _vibe_tool_failure(state: dict[str, object]) -> str | None:
+    """Why a Vibe tool call did not succeed, or None when it did."""
+    status = state.get("status")
+    if status == "completed":
+        # A shell command that exits non-zero completes too. Vibe leaves its exit code out.
+        display = state.get("display")
+        return "failed" if isinstance(display, dict) and display.get("success") is False else None
+    return _diagnostic_message(state.get("error")) or _diagnostic_message(state.get("reason")) or str(status)
+
+
+def _vibe_events(record: object, concise: bool) -> list[_LogEvent]:
+    if not isinstance(record, dict):
+        return []
+    record_type = record.get("type")
+    if record_type == "message" and record.get("role") == "assistant":
+        content = record.get("content")
+        text = "".join(
+            block["text"]
+            for block in (content if isinstance(content, list) else [])
+            if isinstance(block, dict) and block.get("type") == "text" and isinstance(block.get("text"), str)
+        )
+        outcome = record.get("outcome")
+        # Vibe prints a message once it is whole, also one it then discards and asks for again.
+        discarded = isinstance(outcome, dict) and outcome.get("type") == "discarded"
+        if concise:
+            return [_text_event(text, concise=True)] if text and not discarded else []
+        return [_LogEvent(text=readable(text), message_end=True, failed=discarded)]
+    if record_type == "effect":
+        # A call is reported once, when it ends.
+        detail, state = record.get("detail"), record.get("state")
+        detail = detail if isinstance(detail, dict) else {}
+        name = str(detail.get("toolName") or record.get("title") or "tool")
+        call_id = record.get("toolCallId") or record.get("id")
+        events = [_tool_event(_vibe_tool_line(name, detail) or "", call_id)]
+        failure = _vibe_tool_failure(state) if isinstance(state, dict) else None
+        if failure:
+            events += _tool_end_events(call_id, f"{summary(name, 60)}: {failure}", concise)
+        return events
+    if record_type == "notice" and record.get("level") in {"warning", "error"}:
+        return _diagnostic_event("warning", _diagnostic_message(record), concise)
+    if record_type == "checkpoint":
+        message = _diagnostic_message(record)
+        return [_activity_event(summary(message))] if message else []
+    if record_type == "run_export" and _vibe_failed(record):
+        return _diagnostic_event("error", _vibe_failure_text(record), concise)
+    return []
+
+
 _PARSERS: dict[str, Callable[[object, bool], list[_LogEvent]]] = {
     "agy": _agy_events,
     "cursor-cli": _cursor_cli_events,
@@ -1087,6 +1203,7 @@ _PARSERS: dict[str, Callable[[object, bool], list[_LogEvent]]] = {
     "copilot-cli": _copilot_events,
     "opencode": _opencode_events,
     "pi": _pi_events,
+    "vibe": _vibe_events,
 }
 
 
@@ -1117,6 +1234,8 @@ def _is_tool_echo(adapter_name: str, record: object) -> bool:
     if adapter_name == "kiro-cli":
         kiro_update = _kiro_cli_update(record)
         return kiro_update is not None and _kiro_cli_is_noise(kiro_update)
+    if adapter_name == "vibe":
+        return record.get("type") == "message" and record.get("role") != "assistant"  # the prompt
     if adapter_name == "agy" and record.get("event") == "step_update":
         update = record.get("step_update")
         if isinstance(update, dict) and update.get("step_type") == "tool" and update.get("state") == "DONE":
@@ -1126,8 +1245,15 @@ def _is_tool_echo(adapter_name: str, record: object) -> bool:
 
 
 def _compact_activity_line(adapter_name: str, record: object, raw_line: bytes) -> bytes:
-    """Drop Pi's repeated cumulative message while retaining live deltas."""
-    if not isinstance(record, dict) or adapter_name != "pi" or record.get("type") != "message_update":
+    """Drop Pi's repeated cumulative message while retaining live deltas, and the output of Vibe's tool calls."""
+    if not isinstance(record, dict):
+        return raw_line
+    if adapter_name == "vibe" and isinstance(state := record.get("state"), dict):
+        # Vibe reports a call once, when it ends: the record that says what ran
+        # also replays whole files and command output.
+        state = {key: value for key, value in state.items() if key not in {"output", "outputText"}}
+        return json.dumps({**record, "state": state}, ensure_ascii=False).encode() + b"\n"
+    if adapter_name != "pi" or record.get("type") != "message_update":
         return raw_line
     compact: dict[str, object] = {"type": "message_update"}
     update = record.get("assistantMessageEvent")
@@ -1197,10 +1323,11 @@ _ADAPTER_NAMES = {
     "kiro-cli": "kiro-cli",
     "opencode": "opencode",
     "pi": "pi",
+    "vibe": "vibe",
 }
 
 _STRUCTURED_STREAM_ADAPTERS = frozenset(
-    {"agy", "claude", "claude-code", "codex", "copilot-json", "cursor-cli", "kiro-cli", "opencode", "pi"}
+    {"agy", "claude", "claude-code", "codex", "copilot-json", "cursor-cli", "kiro-cli", "opencode", "pi", "vibe"}
 )
 
 
@@ -1488,6 +1615,12 @@ def stream_events(
                     transient_error = None
                 else:
                     structured_error = _kiro_cli_failure_text(record)
+        elif adapter_name == "vibe":
+            if isinstance(record, dict) and record.get("type") == "run_export":
+                terminal_record = record
+                successful_terminal = not _vibe_failed(record)
+                if not successful_terminal:
+                    structured_error = _vibe_failure_text(record)
         elif adapter_name == "agy":
             if isinstance(record, dict) and record.get("event") == "result":
                 res = record.get("result")
@@ -1655,7 +1788,7 @@ def main(argv: list[str], *, codex_model: str | None = None) -> int:
     if len(argv) not in {3, 4, 7, 8} or argv[0] not in _ADAPTER_NAMES or (codex_profile and len(argv) < 7):
         print(
             "usage: python -m specular.adapters.utils.event_stream "
-            "{agy|claude|codex|copilot|cursor-cli|kiro-cli|opencode|pi} ACTIVITY_JSONL LOG_FILE "
+            "{agy|claude|codex|copilot|cursor-cli|kiro-cli|opencode|pi|vibe} ACTIVITY_JSONL LOG_FILE "
             "[SESSION_ID_FILE] [RESUME_STATE CWD MODEL EFFORT [--codex-profile=NAME] [--cli-pid-file=PATH]]",
             file=sys.stderr,
         )

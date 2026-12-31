@@ -479,7 +479,7 @@ def components(phases: set[str]) -> frozenset[str]:
 def agent_command(agent: str) -> str | None:
     if agent == "claude-code":
         return claude_command()
-    if agent in {"pi", "codex", "opencode", "kiro-cli", "agy"}:
+    if agent in {"pi", "codex", "opencode", "kiro-cli", "agy", "vibe"}:
         return agent
     # Custom adapter scripts need not have a same-named executable.
     return {"copilot-cli": "copilot", "cursor-cli": "cursor-agent"}.get(agent)

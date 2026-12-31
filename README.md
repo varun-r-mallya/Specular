@@ -38,7 +38,7 @@ Browse the [case-study archive](https://github.com/specular-org/specular-case-st
 - Git and Bash
 - Java 21+ with Maven
 - GitHub CLI `gh`
-- A [supported coding agent](./docs/agents/README.md) (Claude Code, Codex, GitHub Copilot CLI, Cursor CLI, Kiro CLI, OpenCode, Pi, or Antigravity CLI `agy`). Specular uses coding agents to read code, infer invariants, and reason about counterexamples. Please contribute [adapters](./scripts/launch/adapters) for new agents.
+- A [supported coding agent](./docs/agents/README.md) (Claude Code, Codex, GitHub Copilot CLI, Cursor CLI, Kiro CLI, OpenCode, Pi, Antigravity CLI `agy`, or Mistral Vibe). Specular uses coding agents to read code, infer invariants, and reason about counterexamples. Please contribute [adapters](./scripts/launch/adapters) for new agents.
 - **Machine:** We recommend at least 32 GB of RAM and 100 GB of free disk space; more RAM is preferable. See the [Usage Guide](./docs/Usage.md).
 
 > **Windows:** run Specular inside [WSL2](https://learn.microsoft.com/windows/wsl/install). Native Windows (outside WSL2) is not supported yet. If Specular's tools are on the WSL2 virtual disk, `specular setup --check` can show more free space than is available on the Windows drive that stores it. Check that drive in Windows too.
@@ -52,6 +52,8 @@ Browse the [case-study archive](https://github.com/specular-org/specular-case-st
 We recommend using the following coding agents, which we actively test:
 * Claude Code with Claude Opus 5.5 or Fable 5.2
 * Codex with GPT-6-Astra or GPT-6.1-Sol
+
+If every phase runs on a frontier model such as Claude Opus 5.6 or GPT-6.3 Astra, add `--pipeline=frontier` (experimental) to confirm bugs at a much lower cost. Keep the default pipeline for weaker models. See [Frontier LLMs](docs/Usage.md#frontier-llms).
 
 We have also tested Cursor CLI and GitHub Copilot CLI. Other strong coding agents may work, but we do not test them regularly during our development. We recently tested Claude Code with the latest GLM, Kimi, and DeepSeek models (see [Usage Guide](./docs/Usage.md)).
 

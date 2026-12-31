@@ -19,6 +19,7 @@ Yes means Specular supports the feature for that agent, No means it does not, an
 | [OpenCode](opencode.md) | `opencode` | Yes | [Yes](opencode.md#sandbox) | Yes | [No](opencode.md#resource-monitoring) |
 | [Pi](pi.md) | `pi` | Yes | [Yes](pi.md#sandbox) | Yes | [No](pi.md#resource-monitoring) |
 | [Antigravity CLI](agy.md) | `agy` | Yes | Yes | [No](agy.md#resource-monitoring) | Yes |
+| [Mistral Vibe](vibe.md) | `vibe` | Yes | [No](vibe.md#sandbox) | [No](vibe.md#resource-monitoring) | [No](vibe.md#resource-monitoring) |
 
 The sections below describe what is the same for every agent. Each agent's page adds only what is specific to it.
 

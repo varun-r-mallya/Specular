@@ -60,6 +60,7 @@ def skill_locations(project: Path) -> set[Path]:
         home / ".agents/skills",
         home / ".cursor/skills",
         home / ".kiro/skills",
+        Path(os.getenv("VIBE_HOME") or home / ".vibe") / "skills",
         home / ".gemini/config/skills",
         Path(os.getenv("XDG_CONFIG_HOME") or home / ".config") / "opencode/skills",
         Path(os.getenv("PI_CODING_AGENT_DIR") or home / ".pi/agent") / "skills",
@@ -108,6 +109,7 @@ def locations(project: Path, *, root: Path = ROOT) -> dict[str, Path]:
         "cursor": home / ".cursor/mcp.json",
         "kiro": home / ".kiro/settings/mcp.json",
         "agy": home / ".gemini/config/mcp_config.json",
+        "vibe": Path(os.getenv("VIBE_HOME") or home / ".vibe") / "config.toml",
     }
 
 
@@ -155,6 +157,8 @@ def read(path: Path) -> tuple[bytes, dict[str, Any], dict[str, Any]]:
     raw = path.read_bytes()
     data = parse(path, raw)
     servers = data.get("mcp_servers" if path.suffix == ".toml" else "mcpServers", {})
+    if isinstance(servers, list) and all(isinstance(entry, dict) and "name" in entry for entry in servers):
+        servers = {entry["name"]: entry for entry in servers}  # Vibe keeps an array of named tables
     if not isinstance(servers, dict):
         raise ValueError("Invalid server list")
     return raw, data, servers
@@ -303,8 +307,17 @@ def reuse(root: Path, project: Path, agent: str, name: str) -> int:
         # TOML syntax that cannot be edited and round-tripped unambiguously.
         lines = raw.decode().splitlines(keepends=True)
         active = False
+        array = data["mcp_servers"] if isinstance(data["mcp_servers"], list) else []
+        remaining = iter(array)
         for index, line in enumerate(lines):
-            if line.lstrip().startswith("["):
+            if array and line.strip() == "[[mcp_servers]]":
+                active = next(remaining, None) is entry
+            elif array and line.lstrip().startswith("["):
+                active = active and line.strip() == "[mcp_servers.env]"
+            elif array:
+                # Vibe writes one argument per line.
+                lines[index] = line.replace(str(old), str(current), 1) if active else line
+            elif line.lstrip().startswith("["):
                 active = line.strip() in {f"[mcp_servers.{name}]", f"[mcp_servers.{name}.env]"}
             elif active and line.partition("=")[0].strip() in {"command", "args", "SPECULAR_ROOT"}:
                 lines[index] = line.replace(str(old), str(current), 1)

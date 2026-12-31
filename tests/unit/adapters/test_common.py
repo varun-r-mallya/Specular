@@ -81,6 +81,7 @@ class EffortDefaultResets(unittest.TestCase):
         "kiro-cli": "KIRO_EFFORT",
         "opencode": "OPENCODE_EFFORT",
         "pi": "PI_EFFORT",
+        "vibe": "VIBE_EFFORT",
     }
 
     def test_default_resolves_to_no_effort(self) -> None:

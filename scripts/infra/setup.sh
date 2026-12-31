@@ -305,6 +305,32 @@ setup_kiro_mcp() {
   fi
 }
 
+setup_vibe_mcp() {
+  local project_root="$1"
+  local mcp_name="$2"
+  local python_path="$3"
+  local server_path="$4"
+
+  needs_registration vibe "$mcp_name" || return 0
+  print_status "Configuring $mcp_name MCP for Mistral Vibe..."
+  set +e
+  # Vibe refuses a name that is already configured.
+  vibe mcp add "$mcp_name" \
+    --transport stdio \
+    --command "$python_path" \
+    --arg "$server_path" \
+    --env "SPECULAR_ROOT=$project_root"
+  local rc=$?
+  set -e
+
+  if [[ $rc -eq 0 ]]; then
+    print_success "Mistral Vibe MCP configured: $mcp_name"
+  else
+    print_warning "Mistral Vibe MCP auto-config failed. Run manually:"
+    echo "  vibe mcp add $mcp_name --transport stdio --command $python_path --arg $server_path --env SPECULAR_ROOT=$project_root"
+  fi
+}
+
 setup_codex_plugin() {
   local project_root="$1"
   local plugin_root="$2"
@@ -355,7 +381,7 @@ if [[ "$PROJECT_ROOT" == */specular_cli/_runtime ]]; then
 fi
 CLAUDE_COMMAND="${SPECULAR_CLAUDE_COMMAND:-claude}"
 detected=()
-for cli in "$CLAUDE_COMMAND" codex copilot opencode pi agy cursor-agent kiro-cli; do
+for cli in "$CLAUDE_COMMAND" codex copilot opencode pi agy cursor-agent kiro-cli vibe; do
   if command_exists "$cli"; then detected+=("$cli"); fi
 done
 printf 'Detected agent commands: %s\n' "${detected[*]:-none}"
@@ -583,6 +609,17 @@ if command_exists kiro-cli && ask_yn "Install Specular skills and MCP servers fo
     setup_kiro_mcp "$PROJECT_ROOT" "$mcp_name" "$mcp_python" "$mcp_server"
   done
   record_agent kiro-cli
+fi
+# Pipeline prompts give Vibe the skill paths in this checkout. Installing the
+# skills also serves interactive use, and Vibe's own directory takes precedence
+# over ~/.agents/skills, which may belong to another checkout.
+if command_exists vibe && ask_yn "Install Specular skills and MCP servers for Mistral Vibe (${VIBE_HOME:-~/.vibe})?"; then
+  setup_skills "${VIBE_HOME:-$HOME/.vibe}/skills" "$SKILLS_SOURCE"
+  for entry in "${MCP_SERVERS[@]}"; do
+    IFS='|' read -r mcp_name mcp_python mcp_server <<< "$entry"
+    setup_vibe_mcp "$PROJECT_ROOT" "$mcp_name" "$mcp_python" "$mcp_server"
+  done
+  record_agent vibe
 fi
 print_status "CI context tools are registered automatically for incremental runs."
 print_status "TLC task tools are registered automatically for Specular runs."
