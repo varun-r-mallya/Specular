@@ -1,0 +1,108 @@
+name: Platform check (throwaway)
+on:
+  push:
+    branches: [ci-test]
+permissions:
+  contents: read
+jobs:
+  suite:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+        part: [tests/unit, tests/e2e]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.10"}
+      - uses: astral-sh/setup-uv@v5
+        with: {version: "0.13.10"}
+      - run: uv sync --locked --extra dev
+      - run: uv run python scripts/infra/setup_jars.py lib
+      - run: uv run pytest ${{ matrix.part }} -q -rs -n 4 --dist worksteal --durations=5
+  vibe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv tool install --python 3.14 mistral-vibe
+      - run: python3 citest/vibe_mock_check.py
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ["3.10", "3.15"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: "21"}
+      - run: |
+          python -m pip install build
+          rm -rf citest
+          python -m build --outdir "$RUNNER_TEMP/dist"
+          export MAVEN_ARGS="-Dmaven.repo.local=$HOME/.m2/repository"
+          cd "$RUNNER_TEMP"
+          python -m venv "test env"
+          "test env/bin/python" -m pip install dist/*.whl
+          "test env/bin/python" -I "$GITHUB_WORKSPACE/scripts/packaging/smoke.py" --setup
+  wsl:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [tests/unit, tests/e2e, vibe]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: wsl-bash {0}
+    steps:
+      - run: git config --global core.autocrlf input
+        shell: pwsh
+      - uses: actions/checkout@v4
+      - uses: Vampire/setup-wsl@4c48163d9f981914dd8caa0fc335fe19cca5bff4
+        with:
+          distribution: Ubuntu-24.04
+          wsl-version: 2
+          additional-packages: git curl ca-certificates default-jdk-headless maven build-essential procps
+      - name: Install as an ordinary user in the Linux file system
+        run: |
+          set -euo pipefail
+          uname -a
+          useradd -m tester
+          git config --global --add safe.directory '*'
+          git clone -q "$(pwd)" /home/tester/Specular
+          chown -R tester:tester /home/tester
+          su - tester -c 'curl -LsSf https://astral.sh/uv/install.sh | sh'
+      - name: Tests in WSL2
+        if: matrix.part != 'vibe'
+        run: |
+          su - tester -c 'set -e; export PATH=$HOME/.local/bin:$PATH; git config --global user.name t; git config --global user.email t@example.com; cd Specular; uv sync --locked --extra dev -p 3.10; uv run python scripts/infra/setup_jars.py lib; uv run pytest ${{ matrix.part }} -q -rs -n 4 --dist worksteal --durations=5'
+      - name: Real Vibe in WSL2
+        if: matrix.part == 'vibe'
+        run: |
+          su - tester -c 'set -e; export PATH=$HOME/.local/bin:$PATH; cd Specular; uv tool install --python 3.14 mistral-vibe; python3 citest/vibe_mock_check.py'
+  windows-native:
+    # Specular does not support native Windows; this only records how the adapters behave there.
+    runs-on: windows-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --locked --extra dev -p 3.10
+      - run: uv run pytest tests/unit/adapters/test_vibe.py tests/unit/adapters/test_kiro_cli.py -q --no-header --tb=line
+        shell: bash
