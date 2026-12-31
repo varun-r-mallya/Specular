@@ -132,6 +132,7 @@ class TestSkillRefs(unittest.TestCase):
             "/adapter/agy.sh",
             "/adapter/cursor-cli.sh",
             "/adapter/kiro-cli.sh",
+            "/adapter/vibe.sh",
         ):
             with self.subTest(adapter=adapter):
                 resolved = skill_refs.materialize_skill_refs(prompt, adapter)

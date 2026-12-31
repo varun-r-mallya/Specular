@@ -9,7 +9,7 @@ import sqlite3
 import stat
 import sys
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .text import summary
@@ -27,6 +27,10 @@ class UsageTotals:
     output_includes_reasoning: bool = False
     # Kiro bills in credits and reports no token counts; None for the other agents.
     credits: float | None = None
+    # Vibe reports each sub-agent's usage over its whole life; these are the ones this launch started.
+    started_subagents: set[str] = field(default_factory=set)
+    # Some of the launch's usage could not be counted.
+    incomplete: bool = False
 
     def add(self, other: UsageTotals) -> None:
         self.input_tokens += other.input_tokens
@@ -59,6 +63,8 @@ class UsageTotals:
         }
         if self.credits is not None:
             payload["credits"] = self.credits
+        if self.incomplete:
+            payload["usage_complete"] = False
         return payload
 
     def as_usage(self) -> dict[str, int]:
@@ -79,7 +85,7 @@ class UsageTotals:
         session_id = payload.get("session_id")
         totals = cls(
             session_id=session_id if isinstance(session_id, str) else None,
-            output_includes_reasoning=payload.get("agent") in {"opencode", "agy", "cursor-cli"},
+            output_includes_reasoning=payload.get("agent") in {"opencode", "agy", "cursor-cli", "vibe"},
         )
         totals.add_cost(payload.get("total_cost_usd"))
         credits = payload.get("credits")
@@ -107,6 +113,49 @@ def token_count(value: object) -> int:
     return int(value)
 
 
+def _add_vibe_export(export: dict[str, object], totals: UsageTotals) -> None:
+    """Add a Vibe run's own usage and that of the sub-agents it started.
+
+    The run's usage covers this launch and leaves its sub-agents out. A
+    sub-agent's covers its whole life, so one that an earlier launch of the
+    session started cannot be split: when this launch used it again, the usage
+    is marked incomplete rather than counted twice.
+    """
+    listed = export.get("subagents")
+    subagents = [child for child in listed if isinstance(child, dict)] if isinstance(listed, list) else []
+    parts = [export]
+    started = set(totals.started_subagents)
+    for child in subagents:  # a parent is listed before the sub-agents it started
+        if child.get("session_id") in started or child.get("parent_session_id") in started:
+            started.add(str(child.get("session_id")))
+            parts.append(child)
+        elif child.get("steps"):
+            totals.incomplete = True
+    cost = 0.0
+    priced = True
+    for part in parts:
+        usage = part.get("usage")
+        if not isinstance(usage, dict):
+            priced = False
+            continue
+        # Vibe's input count includes the cached tokens.
+        cached = token_count(usage.get("cached_input_tokens"))
+        tokens = token_count(usage.get("input_tokens"))
+        output = token_count(usage.get("output_tokens"))
+        totals.input_tokens += max(tokens - cached, 0)
+        totals.cached_input_tokens += cached
+        totals.output_tokens += output
+        # Vibe prices a model without a configured price at 0, and the models of
+        # its own catalog have none: a zero for real work is an unknown cost.
+        value = part.get("cost_usd")
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            cost += float(value)
+        elif tokens or output:
+            priced = False
+    if priced:
+        totals.add_cost(cost)
+
+
 def accumulate_usage(adapter_name: str, record: object, totals: UsageTotals) -> None:
     """Accumulate one provider event into normalized counters."""
     if not isinstance(record, dict):
@@ -128,6 +177,18 @@ def accumulate_usage(adapter_name: str, record: object, totals: UsageTotals) -> 
         totals.reasoning_output_tokens += token_count(usage.get("reasoningTokens"))
         totals.cached_input_tokens += token_count(usage.get("cacheReadTokens"))
         totals.cache_write_input_tokens += token_count(usage.get("cacheWriteTokens"))
+        return
+    if adapter_name == "vibe":
+        totals.output_includes_reasoning = True
+        session_id = record.get("sessionId")
+        if totals.session_id is None and isinstance(session_id, str) and session_id:
+            totals.session_id = session_id
+        detail = record.get("detail")
+        child = detail.get("childSessionId") if record.get("type") == "effect" and isinstance(detail, dict) else None
+        if isinstance(child, str) and child:
+            totals.started_subagents.add(child)
+        if record.get("type") == "run_export":
+            _add_vibe_export(record, totals)
         return
     if adapter_name == "kiro-cli":
         # Kiro reports no token counts and no USD cost, only the credits each turn used

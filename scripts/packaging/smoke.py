@@ -30,7 +30,7 @@ COMMANDS = [
     "classify",
     "review",
 ]
-AGENTS = ["claude-code", "codex", "copilot-cli", "cursor-cli", "kiro-cli", "opencode", "pi", "agy"]
+AGENTS = ["claude-code", "codex", "copilot-cli", "cursor-cli", "kiro-cli", "opencode", "pi", "agy", "vibe"]
 
 
 def run(*args, stdin="", timeout=60, **extra):

@@ -497,6 +497,7 @@ NO_QUOTA_CHECK = {
     "opencode": "usage depends on the provider OpenCode is configured with",
     "kiro-cli": "Kiro reports credits per run, but no account usage query is wired up",
     "pi": "pi has no usage query",
+    "vibe": "Vibe reports tokens per run, but no account usage query is wired up",
 }
 
 

@@ -531,11 +531,11 @@ def test_rejected_preflight_does_not_create_run(tmp_path: Path) -> None:
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.parametrize("agent", ["claude", "project", "cursor", "kiro", "agy", "copilot", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "project", "cursor", "kiro", "agy", "copilot", "codex", "vibe"])
 def test_registration_repair_preserves_custom_entries(
     tmp_path: Path, agent: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    for name in ("CLAUDE_ALIAS", "COPILOT_HOME", "CODEX_HOME", "SPECULAR_HOME"):
+    for name in ("CLAUDE_ALIAS", "COPILOT_HOME", "CODEX_HOME", "SPECULAR_HOME", "VIBE_HOME"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     root = tmp_path / "specular_cli/_runtime"
@@ -555,6 +555,8 @@ def test_registration_repair_preserves_custom_entries(
             f'[mcp_servers.{name}]\ncommand = "{entry["command"]}"\nargs = {json.dumps(entry["args"])}\n'
             f'[mcp_servers.{name}.env]\nSPECULAR_ROOT = "{old}"\nCUSTOM = "keep"\n'
         )
+    elif agent == "vibe":
+        path.write_text(vibe_entry(old, name))
     else:
         path.write_text(json.dumps({"mcpServers": {name: entry}, "other": True}))
     original = path.read_bytes()
@@ -624,12 +626,22 @@ def codex_entry(root: Path, name: str) -> str:
     )
 
 
+def vibe_entry(root: Path, name: str) -> str:
+    """The layout that `vibe mcp add` writes."""
+    entry = registrations.expected(root, name if name in registrations.SERVERS else "tracedebugger")
+    return (
+        f'[[mcp_servers]]\nname = "{name}"\ntransport = "stdio"\ncommand = "{entry["command"]}"\n'
+        f'args = [\n    "{entry["args"][0]}",\n]\n\n'
+        f'[mcp_servers.env]\nSPECULAR_ROOT = "{root}"\nCUSTOM = "keep"\n\n'
+    )
+
+
 @pytest.mark.parametrize("removed", [False, True])
-@pytest.mark.parametrize("agent", ["claude", "project", "cursor", "kiro", "agy", "copilot", "codex"])
+@pytest.mark.parametrize("agent", ["claude", "project", "cursor", "kiro", "agy", "copilot", "codex", "vibe"])
 def test_setup_offers_to_update_checkout_registrations(
     tmp_path: Path, agent: str, removed: bool, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    for variable in ("CLAUDE_ALIAS", "COPILOT_HOME", "CODEX_HOME", "SPECULAR_HOME"):
+    for variable in ("CLAUDE_ALIAS", "COPILOT_HOME", "CODEX_HOME", "SPECULAR_HOME", "VIBE_HOME"):
         monkeypatch.delenv(variable, raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
     root = tmp_path / "specular_cli/_runtime"
@@ -643,6 +655,9 @@ def test_setup_offers_to_update_checkout_registrations(
     path.parent.mkdir(exist_ok=True, parents=True)
     if agent == "codex":
         path.write_text(codex_entry(checkout, name))
+    elif agent == "vibe":
+        # An entry of another name that uses the same path is left alone.
+        path.write_text(vibe_entry(checkout, "other") + vibe_entry(checkout, name) + vibe_entry(checkout, "last"))
     else:
         entry = {"type": "stdio", **registrations.expected(checkout, name)}
         entry["env"]["CUSTOM"] = "keep"
@@ -666,6 +681,10 @@ def test_setup_offers_to_update_checkout_registrations(
             assert path.read_bytes() == original
     if agent == "codex":
         assert path.read_text() == codex_entry(current, name)
+    elif agent == "vibe":
+        assert path.read_text() == (
+            vibe_entry(checkout, "other") + vibe_entry(current, name) + vibe_entry(checkout, "last")
+        )
     else:
         updated = registrations.read(path)[1]
         assert updated["other"] is True

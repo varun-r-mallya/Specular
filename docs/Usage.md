@@ -20,7 +20,7 @@
 | Git and Bash | Source/history analysis, worktrees, and launch scripts |
 | Standard POSIX utilities (`tee`, `tail`, `du`, and others) | Logging and process coordination |
 | GitHub CLI (`gh`) | Issue and repository research |
-| Claude Code, Codex, GitHub Copilot CLI, Cursor CLI, Kiro CLI, OpenCode, Pi, or Antigravity CLI | Agent execution |
+| Claude Code, Codex, GitHub Copilot CLI, Cursor CLI, Kiro CLI, OpenCode, Pi, Antigravity CLI, or Mistral Vibe | Agent execution |
 | Target language toolchain and test dependencies | Harness generation and bug reproduction |
 
 The first setup needs network access to GitHub, PyPI, and Maven Central; agent runs need access to the agent's provider.
@@ -389,7 +389,7 @@ We have tested the following agent and model combinations. These observations su
 
 ## Agents and Authentication
 
-Specular supports Claude Code (the default), Codex, GitHub Copilot CLI, Cursor CLI, Kiro CLI, OpenCode, Pi and Antigravity CLI. Select one with `--agent`, or per phase in a [hybrid agent configuration](#hybrid-agent-configuration). [Agents](agents/README.md) compares the agents and links a page for each one with its installation, login, `--model` and `--effort` values, and other details.
+Specular supports Claude Code (the default), Codex, GitHub Copilot CLI, Cursor CLI, Kiro CLI, OpenCode, Pi, Antigravity CLI and Mistral Vibe. Select one with `--agent`, or per phase in a [hybrid agent configuration](#hybrid-agent-configuration). [Agents](agents/README.md) compares the agents and links a page for each one with its installation, login, `--model` and `--effort` values, and other details.
 
 Specular runs the installed agent CLI with its existing credentials, so log in before starting a run. Claude Code runs default to maximum reasoning effort.
 
@@ -653,7 +653,7 @@ specular run [options] "name|owner/repository|language|reference"
 | Option | Purpose |
 |---|---|
 | `--dry-run` | Print the step commands without starting agents; still creates the run's metadata and log |
-| `--agent=NAME` | Select `claude-code`, `codex`, `copilot-cli`, `cursor-cli`, `kiro-cli`, `opencode`, `pi`, or `agy` |
+| `--agent=NAME` | Select `claude-code`, `codex`, `copilot-cli`, `cursor-cli`, `kiro-cli`, `opencode`, `pi`, `agy`, or `vibe` |
 | `--agent-config=PATH` | Select agent/LLM profiles by pipeline phase from a JSON file |
 | `--checker=NAME` | Select the model checker for a run (default `tlc`). See `specular run --help` for the available choices |
 | `--model=NAME` | Override the configured model |

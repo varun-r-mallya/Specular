@@ -89,7 +89,7 @@ def test_confirmation_request_uses_existing_inputs_and_requires_incremental_scop
 
 
 @pytest.mark.parametrize(
-    "agent", ["cursor-cli", "kiro-cli", "claude-code", "pi", "codex", "agy", "copilot-cli", "opencode"]
+    "agent", ["cursor-cli", "kiro-cli", "claude-code", "pi", "codex", "agy", "copilot-cli", "opencode", "vibe"]
 )
 @pytest.mark.parametrize("phase", ["main", "incremental"])
 def test_prompt_only_describes_the_available_compaction_method(
@@ -502,7 +502,7 @@ def mock_process(monkeypatch: pytest.MonkeyPatch, handler: Any) -> tuple[list[li
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("sandbox", ["on", "On", "off", ""])
-@pytest.mark.parametrize("agent", ["agy", "claude-code", "codex", "copilot-cli", "kiro-cli", "opencode", "pi"])
+@pytest.mark.parametrize("agent", ["agy", "claude-code", "codex", "copilot-cli", "kiro-cli", "opencode", "pi", "vibe"])
 async def test_compactor_never_starts_a_sandboxed_cli_outside_the_sandbox(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -518,7 +518,7 @@ async def test_compactor_never_starts_a_sandboxed_cli_outside_the_sandbox(
 
         return run
 
-    for name in ("agy", "claude", "codex", "copilot", "kiro", "opencode", "pi"):
+    for name in ("agy", "claude", "codex", "copilot", "kiro", "opencode", "pi", "vibe"):
         monkeypatch.setattr(native, name, compactor(name))
     monkeypatch.setenv("SPECULAR_SANDBOX", sandbox)
     state = {"adapter": agent, "session_id": "original", "cwd": str(tmp_path)}
@@ -843,6 +843,43 @@ async def test_kiro_needs_a_new_summary_in_the_existing_session(
             "status": "completed",
             "evidence": {"sessionId": "original", "kind": "summarization_completed"},
         }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["completed", "nothing-to-compact", "unsupported", "unknown-session", "failed"])
+async def test_vibe_compacts_the_existing_session(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, case: str) -> None:
+    state = {"adapter": "vibe", "session_id": "original", "cwd": str(tmp_path)}
+
+    def update(status: str, kind: str = "tool_call_update") -> dict[str, Any]:
+        body = {"sessionUpdate": kind, "status": status, "title": "Compacted conversation history"}
+        return {"method": "session/update", "params": {"sessionId": "original", "update": body}}
+
+    def handler(message: dict[str, Any]) -> list[dict[str, Any]]:
+        assert message["jsonrpc"] == "2.0"
+        key = message["id"]
+        if message["method"] == "initialize":
+            return [{"id": key, "result": {"agentCapabilities": {"loadSession": case != "unsupported"}}}]
+        if message["method"] == "session/load":
+            assert message["params"] == {"sessionId": "original", "cwd": str(tmp_path), "mcpServers": []}
+            if case == "unknown-session":
+                return [{"id": key, "error": {"code": -32002, "message": "Session not found: original"}}]
+            return [update("completed"), {"id": key, "result": {}}]  # a replayed call of the conversation
+        assert message["method"] == "session/prompt"
+        assert message["params"] == {"sessionId": "original", "prompt": [{"type": "text", "text": "/compact"}]}
+        if case == "failed":
+            return [update("failed"), {"id": key, "error": {"code": -32603, "message": "Compaction failed"}}]
+        done = [] if case == "nothing-to-compact" else [update("in_progress", "tool_call"), update("completed")]
+        return [*done, {"id": key, "result": {"stopReason": "end_turn"}}]
+
+    commands, inputs = mock_process(monkeypatch, handler)
+    if case in ("unknown-session", "failed"):
+        with pytest.raises(RuntimeError, match="Session not found|Compaction failed"):
+            await native.compact(state, tmp_path / "log")
+        return
+    result = await native.compact(state, tmp_path / "log")
+    assert commands == [["vibe-acp"]]
+    assert len(inputs[0].messages) == (1 if case == "unsupported" else 3)
+    assert result["status"] == ("completed" if case == "completed" else "skipped")
 
 
 @pytest.mark.asyncio

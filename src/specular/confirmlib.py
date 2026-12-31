@@ -3062,6 +3062,7 @@ def _tuning_identity(cfg: ConfirmConfig) -> dict[str, dict[str, str | None]]:
             "kiro-cli": "KIRO_MODEL",
             "opencode": "OPENCODE_MODEL",
             "pi": "PI_MODEL",
+            "vibe": "VIBE_MODEL",
         }.get(adapter)
         model_value = (os.environ.get(model_env) or None) if model_env is not None else None
         model = {"source": model_env if model_value is not None else "adapter-default", "value": model_value}
@@ -3079,6 +3080,7 @@ def _tuning_identity(cfg: ConfirmConfig) -> dict[str, dict[str, str | None]]:
             "kiro-cli": "KIRO_EFFORT",
             "opencode": "OPENCODE_EFFORT",
             "pi": "PI_EFFORT",
+            "vibe": "VIBE_EFFORT",
         }.get(adapter)
         effort_value = (os.environ.get(effort_env) or None) if effort_env is not None else None
         effort = {

@@ -236,7 +236,7 @@ Options:
                          review; with --orchestration=single-session: main, confirm, classify. The time
                          starts again each time a phase starts, such as for each repair round. On --run-id,
                          a new value replaces all earlier limits
-  --agent=NAME           Agent adapter to use (default: claude-code; e.g., claude-code, codex, copilot-cli, cursor-cli, kiro-cli, opencode, pi, agy)
+  --agent=NAME           Agent adapter to use (default: claude-code; e.g., claude-code, codex, copilot-cli, cursor-cli, kiro-cli, opencode, pi, agy, vibe)
   --agent-config=PATH    JSON file selecting an agent/model profile per phase
   --claude-alias=NAME    Claude CLI profile (default: claude)
   --agy-project=NAME     Antigravity CLI project name or ID (default: AGY_PROJECT; agy only)
@@ -2438,6 +2438,7 @@ class Pipeline:
                     "kiro-cli": "KIRO_MODEL",
                     "opencode": "OPENCODE_MODEL",
                     "pi": "PI_MODEL",
+                    "vibe": "VIBE_MODEL",
                 }.get(selected.agent)
                 if adapter_model_env is not None:
                     model = os.environ.get(adapter_model_env) or None
@@ -2459,6 +2460,7 @@ class Pipeline:
                         "kiro-cli": "KIRO_EFFORT",
                         "opencode": "OPENCODE_EFFORT",
                         "pi": "PI_EFFORT",
+                        "vibe": "VIBE_EFFORT",
                     }.get(selected.agent)
                     if effort_env is not None:
                         effort = os.environ.get(effort_env) or None

@@ -319,6 +319,8 @@ class TestRunMetaAndAttach(EnvIsolatedCase):
         "CURSOR_EFFORT",
         "KIRO_MODEL",
         "KIRO_EFFORT",
+        "VIBE_MODEL",
+        "VIBE_EFFORT",
     )
 
     def setUp(self) -> None:
@@ -1092,6 +1094,7 @@ class TestRunMetaAndAttach(EnvIsolatedCase):
             ("agy", {"AGY_MODEL": "gemini-4-neon-high", "AGY_EFFORT": "high"}, "gemini-4-neon-high", "high"),
             ("cursor-cli", {"CURSOR_MODEL": "grok-4.7-low", "CURSOR_EFFORT": "low"}, "grok-4.7-low", "low"),
             ("kiro-cli", {"KIRO_MODEL": "claude-sonnet-5.5", "KIRO_EFFORT": "high"}, "claude-sonnet-5.5", "high"),
+            ("vibe", {"VIBE_MODEL": "mistral-large-4-0", "VIBE_EFFORT": "high"}, "mistral-large-4-0", "high"),
         )
         for agent, environment, expected_model, expected_effort in cases:
             with self.subTest(agent=agent):

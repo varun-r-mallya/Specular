@@ -23,7 +23,7 @@ from .harness import REPO_ROOT
 ADAPTERS = REPO_ROOT / "scripts/launch/adapters"
 FIXTURES = Path(__file__).parents[1] / "fixtures"
 REPORT = "### Impact\nA lease is granted twice.\n\nVERDICT: MASKED"
-STREAMING = ["claude-code", "copilot-json", "cursor-cli", "kiro-cli", "opencode", "pi", "agy"]
+STREAMING = ["claude-code", "copilot-json", "cursor-cli", "kiro-cli", "opencode", "pi", "agy", "vibe"]
 
 
 def _run(tmp_path: Path, adapter: str, records: list[Any]) -> tuple[str, str | None]:
@@ -117,6 +117,15 @@ def _agy(kind: str, text: str = "") -> list[dict[str, Any]]:
     return [step(step_type="tool", state="ACTIVE", tool_name="run_command", tool_info={"parameters": {}})]
 
 
+def _vibe(kind: str, text: str = "") -> list[dict[str, Any]]:
+    if kind == "end":  # made by the adapter from Vibe's export
+        return [{"type": "run_export", "sessionId": "s", "outcome": "finished"}]
+    if kind == "text":
+        return [{"type": "message", "role": "assistant", "content": [{"type": "text", "text": text}]}]
+    detail = {"toolName": "file_system.bash", "kind": "shell", "input": _LS}
+    return [{"type": "effect", "toolCallId": "1", "detail": detail, "state": {"status": "completed"}}]
+
+
 _LS = {"command": "ls"}
 _BUILD = {
     "claude-code": _claude,
@@ -126,6 +135,7 @@ _BUILD = {
     "opencode": _opencode,
     "pi": _pi,
     "agy": _agy,
+    "vibe": _vibe,
 }
 
 
@@ -213,6 +223,7 @@ _CLI = {
     "kiro-cli": ("kiro-cli", "kiro-cli"),
     "opencode": ("opencode", "opencode"),
     "pi": ("pi", "pi"),
+    "vibe": ("vibe", "vibe"),
 }
 
 _FAKE_CLI = """#!/bin/sh
@@ -310,6 +321,8 @@ def _recorded(tmp_path: Path, name: str) -> tuple[str, str | None]:
         ("kiro-cli/tools.jsonl", "FIN\n"),
         ("kiro-cli/resume.jsonl", "DONE\n"),
         ("kiro-cli/run-error.jsonl", None),
+        ("vibe/tools.jsonl", "FIN\n"),
+        ("vibe/resume.jsonl", "DONE\n"),
     ],
 )
 def test_recorded_answers(tmp_path: Path, name: str, expected: str | None) -> None:

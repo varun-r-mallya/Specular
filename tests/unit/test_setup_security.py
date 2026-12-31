@@ -443,6 +443,21 @@ printf '\\n' >> "$FAKE_COMMAND_LOG"
             self.assertNotIn("--force", line)  # an existing entry of that name is left alone
             self.assertIn(f"SPECULAR_ROOT={root}", line)
 
+    def test_vibe_setup_installs_skills_and_mcp_servers(self) -> None:
+        for vibe_home in (None, "elsewhere"):
+            with self.subTest(vibe_home=vibe_home), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                env_extra = {"VIBE_HOME": str(root / vibe_home) if vibe_home else ""}
+                result, commands = self.run_setup(root, {"vibe"}, "y\n", env_extra)
+
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertIn(f"--target\t{root / (vibe_home or 'home/.vibe') / 'skills'}", commands)
+                mcp_adds = [line for line in commands.splitlines() if line.startswith("vibe\tmcp\tadd\t")]
+                self.assertEqual(len(mcp_adds), 3)
+                for line in mcp_adds:
+                    self.assertIn("--transport\tstdio", line)
+                    self.assertIn(f"SPECULAR_ROOT={root}", line)
+
     def test_agy_setup_installs_skills_in_chosen_scope_and_mcp_servers_with_timeout(self) -> None:
         for scope, destination in (("global", "home/.gemini/config/skills"), ("local", ".agents/skills")):
             with self.subTest(scope=scope), tempfile.TemporaryDirectory() as tmp:

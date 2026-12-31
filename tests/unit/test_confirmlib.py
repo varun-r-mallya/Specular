@@ -4541,6 +4541,7 @@ class TestCacheContracts(ConfirmCase):
             ("agy", "AGY_MODEL", "gemini-4-neon-high", "AGY_EFFORT", "high"),
             ("cursor-cli", "CURSOR_MODEL", "grok-4.7-low", "CURSOR_EFFORT", "low"),
             ("kiro-cli", "KIRO_MODEL", "claude-sonnet-5.5", "KIRO_EFFORT", "high"),
+            ("vibe", "VIBE_MODEL", "mistral-large-4-0", "VIBE_EFFORT", "high"),
         )
         for adapter, model_source, model_value, effort_source, effort_value in cases:
             with (
