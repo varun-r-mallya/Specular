@@ -3,7 +3,7 @@ name: Python package
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [ci-upstream]
   workflow_dispatch:
     inputs:
       tag:
